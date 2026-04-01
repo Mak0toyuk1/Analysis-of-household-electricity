@@ -1,0 +1,535 @@
+---
+title: "4A03 final project"
+author: "Tony_Xu"
+output: pdf_document
+---
+
+> Loading libraries
+
+```{r}
+library(data.table)   
+library(dplyr)
+library(ggplot2)
+library(lubridate)
+```
+
+> This data snapshots a household’s electrical measurements at a specific moment in time.
+
+https://www.kaggle.com/datasets/uciml/electric-power-consumption-data-set?resource=download
+
+Attribute information from kaggles:
+
+1.date: Date in format dd/mm/yyyy
+
+2.time: time in format hh:mm:ss
+
+3.global_active_power: household global minute-averaged active power (in kilowatt)
+
+4.global_reactive_power: household global minute-averaged reactive power (in kilowatt)
+
+5.voltage: minute-averaged voltage (in volt)
+
+6.global_intensity: household global minute-averaged current intensity (in ampere)
+
+7.sub_metering_1: energy sub-metering No. 1 (in watt-hour of active energy). It corresponds to the kitchen, containing mainly a dishwasher, an oven and a microwave (hot plates are not electric but gas powered).
+
+8.sub_metering_2: energy sub-metering No. 2 (in watt-hour of active energy). It corresponds to the laundry room, containing a washing-machine, a tumble-drier, a refrigerator and a light.
+
+9.sub_metering_3: energy sub-metering No. 3 (in watt-hour of active energy). It corresponds to an electric water-heater and an air-conditioner.
+
+
+> Loading the data, this dataset separates columns using the semi-colon instead of the comma. It also denotes the missing values using the question mark.
+
+```{r}
+df <- read.csv(
+  "/home/evo/McMaster/4A03/4a_proj/data_power.csv",
+  sep = ";",
+  stringsAsFactors = FALSE,
+  na.strings = "?"
+)
+
+head(df)
+str(df)
+
+
+
+colSums(is.na(df))
+```
+
+# Exploratory Data Analysis
+
+> Combine data and time into one string
+
+```{r}
+df$datetime <- dmy_hms(paste(df$Date, df$Time))
+
+head(df$datetime)
+sum(is.na(df$datetime))
+diff(df$datetime)[1:5]
+```
+
+> Convert measurement columns to numeric
+
+```{r}
+numeric_cols <- c(
+  "Global_active_power",
+  "Global_reactive_power",
+  "Voltage",
+  "Global_intensity",
+  "Sub_metering_1",
+  "Sub_metering_2",
+  "Sub_metering_3"
+)
+
+df[numeric_cols] <- lapply(df[numeric_cols], as.numeric)
+
+str(df)
+summary(df[numeric_cols])
+```
+
+>Hourly data
+
+```{r}
+df_hourly <- df %>%
+  mutate(hour = floor_date(datetime, "hour")) %>%
+  group_by(hour) %>%
+  summarise(
+    Global_active_power = mean(Global_active_power, na.rm = TRUE)
+  )
+
+p_hourly <- ggplot(df_hourly, aes(x = hour, y = Global_active_power)) +
+  geom_line(alpha = 0.6) +
+  labs(
+    title = "Hourly Average Global Active Power",
+    x = "Time",
+    y = "kW"
+  )
+
+ggsave("hourly_plot.png", plot = p_hourly, width = 8, height = 6)
+```
+
+> Daily trends
+
+```{r}
+df_daily <- df %>%
+  mutate(date = as.Date(datetime)) %>%
+  group_by(date) %>%
+  summarise(
+    Global_active_power = mean(Global_active_power, na.rm = TRUE)
+  )
+
+
+p_daily <- ggplot(df_daily, aes(x = date, y = Global_active_power)) +
+  geom_line() +
+  labs(title = "Daily Average Power Consumption")
+
+  ggsave("daily_plot.png", plot = p_daily, width = 8, height = 6)
+```
+
+We can see strong seasonality from both plots. Clearly, the data is good for time series forecasting.
+
+> Intraday pattern
+
+```{r}
+df %>%
+  mutate(hour_of_day = hour(datetime)) %>%
+  group_by(hour_of_day) %>%
+  summarise(avg_power = mean(Global_active_power, na.rm = TRUE)) %>%
+  ggplot(aes(x = hour_of_day, y = avg_power)) +
+  geom_line() +
+  labs(
+    title = "Average Power Usage by Hour of Day",
+    x = "Hour",
+    y = "Average kW"
+  )
+
+  p_intraday <- df %>%
+  mutate(hour_of_day = hour(datetime)) %>%
+  group_by(hour_of_day) %>%
+  summarise(avg_power = mean(Global_active_power, na.rm = TRUE)) %>%
+  ggplot(aes(x = hour_of_day, y = avg_power)) +
+  geom_line() +
+  labs(
+    title = "Average Power Usage by Hour of Day",
+    x = "Hour",
+    y = "Average kW"
+  )
+
+ggsave("intraday_plot.png", plot = p_intraday, width = 8, height = 6)
+```
+
+
+
+
+From now on, we will use the df_weekly data aggregation for subsequent analysis and modeling, as it provides a cleaner representation of the underlying trends and seasonal patterns while reducing high-frequency noise present in the minute-level data.
+
+```{r}
+
+df_weekly <- aggregate(
+  Global_active_power ~ cut(date, "week"),
+  data = df_daily,
+  FUN = mean
+)
+
+names(df_weekly) <- c("week", "Global_active_power")
+df_weekly$week <- as.Date(df_weekly$week)
+
+sum(is.na(df_weekly$Global_active_power))
+
+
+var_minute <- var(df$Global_active_power, na.rm = TRUE)
+var_daily  <- var(df_daily$Global_active_power, na.rm = TRUE)
+var_weekly <- var(df_weekly$Global_active_power, na.rm = TRUE)
+
+var_daily / var_minute
+var_weekly / var_minute
+```
+
+
+> Weekly trends
+
+```{r}
+p_weekly <- ggplot(df_weekly, aes(x = week, y = Global_active_power)) +
+  geom_line() +
+  labs(
+    title = "Weekly Average Power Consumption",
+    x = "Time",
+    y = "Global Active Power (kW)"
+  ) +
+  theme_minimal()
+
+p_weekly
+
+ggsave("weekly_plot.png", plot = p_weekly, width = 8, height = 6)
+```
+
+
+> Autocorrelation structure
+
+```{r}
+
+acf(df_weekly$Global_active_power)
+pacf(df_weekly$Global_active_power)
+
+png("acf_weekly.png", width = 800, height = 600)
+acf(df_weekly$Global_active_power)
+dev.off()
+
+png("pacf_weekly.png", width = 800, height = 600)
+pacf(df_weekly$Global_active_power)
+dev.off()
+```
+
+Observing from the ACF plot, we can see that the autocorrelations decrease gradually rather than dropping off sharply. This slow decay suggests  non-stationarity in the series. 
+
+Moreover, from the PACF plot, we observe a spike at the first lag followed by a sharp drop-off, with most subsequent lags becoming insignificant. This pattern is characteristic of an autoregressive process.
+
+> Differencing
+
+```{r}
+diff_weekly <- diff(df_weekly$Global_active_power)
+acf(diff_weekly)
+pacf(diff_weekly)
+
+png("acf_diff_weekly.png", width = 800, height = 600)
+acf(diff_weekly)
+dev.off()
+
+png("pacf_diff_weekly.png", width = 800, height = 600)
+pacf(diff_weekly)
+dev.off()
+```
+
+> Dickey - Fuller test
+
+```{r}
+library(tseries)
+
+adf.test(df_weekly$Global_active_power)
+
+adf.test(diff_weekly)
+```
+
+
+Observing from the ACF plot, we can see a sharp drop-off after lag one. This suggests that the differenced series is now stationary. Furthermore, the presence of a negative spike at lag one indicates a moving average component.
+
+Furthermore, the augmented Dickey-Fuller test for the non differenced weekly data further supports the non-stationerity claim. as the p-value of 0.095 exceeds the 0.05 significance level, so we fail to reject the null hypothesis and have insufficient evidence to show that the non-differenced series is stationery.
+
+Also, the augmented Dickey-Fuller test for the differenced data also further supports the stationerity claim. We find that the p-value of 0.01 is less than the 0.05 significance level, so we reject the null hypothesis and conclude that the differenced series is stationery.
+
+Moreover, the PACF plot no longer exhibits a gradual decay, instead, the partial autocorrelations become close to zero after the first few lags, suggesting that the series no longer demonstrates strong long-term dependence.
+
+
+In conclusion, the ACF displays a significant spike at lag one followed by a rapid cutoff, while the PACF does not show a clear cutoff pattern. In conclusion, we tentatively specify an $\operatorname{ARIMA}(0,1,1)$ model.
+
+
+> Model training and parameter estimation
+
+```{r}
+model_weekly <- arima(df_weekly$Global_active_power, order = c(0,1,1))
+
+model_weekly
+tsdiag(model_weekly)
+
+png("arima_diagnostics.png", width = 800, height = 600)
+tsdiag(model_weekly)
+dev.off()
+
+```
+
+The estimated MA(1) coefficient is -0.4108 with a standard error of 0.0693, indicating a statistically significant moving average component. The negative coefficient coincides with the negative spike observed at lag one in the ACF of the differenced series.
+
+Residual diagnostics further support the adequacy of the model. The standardized residuals fluctuate randomly around zero with no apparent pattern, and the ACF of the residuals shows no significant autocorrelation. Additionally, the Ljung-Box test yields p-values greater than 0.05, so we fail to reject the null hypothesis that the residuals are uncorrelated. Therefore, the residuals behave like white noise. 
+
+Thus, we conclude that the $\operatorname {ARIMA}$(0,1,1) model provides a good fit to the weekly data.
+
+> Split sample validation
+
+```{r}
+n <- length(df_weekly$Global_active_power)
+train_size <- floor(0.8 * n)
+
+train <- df_weekly$Global_active_power[1:train_size]
+test  <- df_weekly$Global_active_power[(train_size + 1):n]
+
+model_train <- arima(train, order = c(0,1,1))
+
+forecast_vals <- predict(model_train, n.ahead = length(test))
+pred <- forecast_vals$pred
+
+mse <- mean((test - pred)^2)
+
+mse
+rmse <- sqrt(mse)
+
+rmse
+
+```
+
+
+The model achieved an MSE of 0.338 and an RMSE of approximately 0.581. So the typical prediction error is about 0.58 kW. Given that the average weekly power consumption is around 1 to 2 kW, this suggests that the model has achieved a moderate level of forecasting accuracy.
+
+> Time series cross validation
+
+```{r}
+ts_cv_error <- function(y, h = 1, initial = 30) {
+  n <- length(y)
+  errors <- rep(NA, n)
+
+  for (i in initial:(n - h)) {
+    train <- y[1:i]
+    model <- arima(train, order = c(0, 1, 1))
+    fc <- predict(model, n.ahead = h)$pred[h]
+    errors[i + h] <- y[i + h] - fc
+  }
+
+  return(errors)
+}
+
+errors <- ts_cv_error(df_weekly$Global_active_power, h = 1, initial = 30)
+
+mse_cv <- mean(errors^2, na.rm = TRUE)
+rmse_cv <- sqrt(mse_cv)
+
+mse_cv
+rmse_cv
+```
+
+The model achieved a MSE of $0.037$ and a RMSE of approximately $0.193$. Compared to the split-sample evaluation, these results indicate significantly improved accuracy for one-step-ahead forecasts. This suggests that the model performs well in short time predictions but performs notabely worse in long term predictions.
+
+> Forecasting
+
+```{r}
+forecast_vals <- predict(model_weekly, n.ahead = 12)
+
+pred <- forecast_vals$pred
+se <- forecast_vals$se
+
+upper <- pred + 1.96 * se
+lower <- pred - 1.96 * se
+
+last_date <- max(df_weekly$week)
+
+future_dates <- seq(last_date + 7, by = 7, length.out = 12)
+
+plot(df_weekly$week, df_weekly$Global_active_power,
+     type = "l", col = "black",
+     xlim = c(min(df_weekly$week), max(future_dates)),
+     ylab = "Power", xlab = "Time",
+     main = "Weekly Power Consumption Forecast")
+
+lines(future_dates, pred, col = "blue", lwd = 2)
+lines(future_dates, upper, col = "red", lty = 2)
+lines(future_dates, lower, col = "red", lty = 2)
+
+legend("topright",
+       legend = c("Historical Data", "Forecast", "95% Confidence Interval"),
+       col = c("black", "blue", "red"),
+       lty = c(1, 1, 2),
+       lwd = c(1, 2, 1),
+       bty = "n")
+
+png("arima_forecast.png", width = 800, height = 600)
+
+plot(df_weekly$week, df_weekly$Global_active_power,
+     type = "l", col = "black",
+     xlim = c(min(df_weekly$week), max(future_dates)),
+     ylab = "Power", xlab = "Time",
+     main = "Weekly Power Consumption Forecast")
+
+lines(future_dates, pred, col = "blue", lwd = 2)
+lines(future_dates, upper, col = "red", lty = 2)
+lines(future_dates, lower, col = "red", lty = 2)
+
+legend("topright",
+       legend = c("Historical Data", "Forecast", "95% Confidence Interval"),
+       col = c("black", "blue", "red"),
+       lty = c(1, 1, 2),
+       lwd = c(1, 2, 1),
+       bty = "n")
+
+dev.off()
+
+```
+
+The forecasting seems overly simple, so we will try $\operatorname {SARIMA}$ next.
+
+```{r}
+library(astsa)
+
+
+y_weekly <- ts(df_weekly$Global_active_power, frequency = 52)
+
+
+model_sarima <- sarima(y_weekly, 0, 1, 1, 1, 0, 1, 52, details = FALSE)
+
+
+fc <- sarima.for(y_weekly, n.ahead = 12,
+                 p = 0, d = 1, q = 1,
+                 P = 1, D = 0, Q = 1, S = 52,
+                 plot.all = FALSE)
+
+
+pred <- fc$pred
+se <- fc$se
+
+
+upper <- pred + 1.96 * se
+lower <- pred - 1.96 * se
+
+
+last_date <- max(df_weekly$week)
+future_dates <- seq(last_date + 7, by = 7, length.out = 12)
+
+
+plot(df_weekly$week, df_weekly$Global_active_power,
+     type = "l", col = "black",
+     xlim = c(min(df_weekly$week), max(future_dates)),
+     ylim = range(c(df_weekly$Global_active_power, lower, upper)),
+     xlab = "Time", ylab = "Power",
+     main = "Weekly Power Consumption Forecast (SARIMA)")
+
+
+lines(future_dates, pred, col = "blue", lwd = 2)
+lines(future_dates, upper, col = "red", lty = 2)
+lines(future_dates, lower, col = "red", lty = 2)
+
+
+legend("topright",
+       legend = c("Historical Data", "Forecast", "95% Confidence Interval"),
+       col = c("black", "blue", "red"),
+       lty = c(1, 1, 2),
+       lwd = c(1, 2, 1),
+       bty = "n")
+
+png("sarima_forecast.png", width = 800, height = 600)
+
+plot(df_weekly$week, df_weekly$Global_active_power,
+     type = "l", col = "black",
+     xlim = c(min(df_weekly$week), max(future_dates)),
+     ylim = range(c(df_weekly$Global_active_power, lower, upper)),
+     xlab = "Time", ylab = "Power",
+     main = "Weekly Power Consumption Forecast (SARIMA)")
+
+lines(future_dates, pred, col = "blue", lwd = 2)
+lines(future_dates, upper, col = "red", lty = 2)
+lines(future_dates, lower, col = "red", lty = 2)
+
+legend("topright",
+       legend = c("Historical Data", "Forecast", "95% Confidence Interval"),
+       col = c("black", "blue", "red"),
+       lty = c(1, 1, 2),
+       lwd = c(1, 2, 1),
+       bty = "n")
+
+dev.off()
+
+sarima(y_weekly, 0,1,1, 1,0,1, 52)
+
+png("sarima_diagnostics.png", width = 800, height = 600)
+
+sarima(y_weekly, 0, 1, 1, 1, 0, 1, 52)
+
+dev.off()
+```
+
+> SARIMA Model evaluation
+
+>> Split sample validation
+
+```{r}
+train_ts <- ts(train, frequency = 52)
+test_ts  <- ts(test, frequency = 52)
+
+
+sarima(train_ts, 0,1,1, 1,0,1, 52, details = FALSE)
+
+fc <- sarima.for(train_ts, n.ahead = length(test),
+                 p = 0, d = 1, q = 1,
+                 P = 1, D = 0, Q = 1, S = 52,
+                 plot.all = FALSE)
+
+pred <- fc$pred
+
+mse_sarima <- mean((test - pred)^2)
+rmse_sarima <- sqrt(mse_sarima)
+
+mse_sarima
+rmse_sarima
+
+```
+
+Clearly, The SARIMA model achieved an RMSE of 0.376, compared to 0.581 for the ARIMA model.
+
+>> Time series cross validation
+
+```{r}
+library(forecast)
+
+# Weekly time series
+y <- ts(df_weekly$Global_active_power, frequency = 52)
+
+# Forecast function for tsCV
+fc_sarima <- function(y, h) {
+  forecast(
+    Arima(
+      y,
+      order = c(0, 1, 1),
+      seasonal = c(1, 0, 1)
+    ),
+    h = h
+  )
+}
+
+# 1-step-ahead rolling cross-validation
+errors_sarima <- tsCV(y, fc_sarima, h = 1, initial = 104)
+
+# Error metrics
+mse_cv_sarima <- mean(errors_sarima^2, na.rm = TRUE)
+rmse_cv_sarima <- sqrt(mse_cv_sarima)
+
+mse_cv_sarima
+rmse_cv_sarima
+```
+
+The SARIMA model achieved an MSE of 0.0320 and an RMSE of 0.1789, which are both lower than the corresponding values for the non-seasonal ARIMA(0,1,1) model.

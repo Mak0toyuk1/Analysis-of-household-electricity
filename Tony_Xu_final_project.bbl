@@ -1,0 +1,34 @@
+\begin{thebibliography}{1}
+
+\bibitem{cryerchan2008}
+Jonathan~D. Cryer and Kung-Sik Chan.
+\newblock {\em Time Series Analysis: With Applications in R}.
+\newblock Springer Texts in Statistics. Springer, 2 edition, 2008.
+
+\bibitem{lubridatepkg}
+Garrett Grolemund and Hadley Wickham.
+\newblock {\em lubridate: Make Dealing with Dates a Little Easier}, 2023.
+
+\bibitem{forecastpkg}
+Rob~J. Hyndman and Yeasmin Khandakar.
+\newblock {\em forecast: Forecasting functions for time series and linear models}, 2023.
+
+\bibitem{astsapkg}
+David Stoffer.
+\newblock {\em astsa: Applied Statistical Time Series Analysis}, 2022.
+
+\bibitem{tseriespkg}
+Adrian Trapletti and Kurt Hornik.
+\newblock {\em tseries: Time Series Analysis and Computational Finance}, 2023.
+
+\bibitem{uci_power}
+{UCI Machine Learning Repository}.
+\newblock Individual household electric power consumption data set.
+\newblock \url{https://www.kaggle.com/datasets/uciml/electric-power-consumption-data-set}, 2019.
+\newblock Accessed: 2026-03-28.
+
+\bibitem{dplyrpkg}
+Hadley et~al. Wickham.
+\newblock {\em dplyr: A Grammar of Data Manipulation}, 2023.
+
+\end{thebibliography}

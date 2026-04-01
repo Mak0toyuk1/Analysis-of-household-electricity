@@ -1,0 +1,254 @@
+\documentclass[12pt]{article}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{geometry}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{url}
+\geometry{margin=1in}
+
+\title{Time Series Analysis of Household Power Consumption}
+\author{Tony Xu}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+Time series analysis is widely used to study data collected over time in order to identify trends, seasonal patterns, and short-term dependence. In this project, a household electricity consumption dataset \cite{uci_power} is analyzed to build and evaluate forecasting models. The dataset contains minute-level household power measurements collected from December 2006 to November 2010. The primary goal is to prepare and clean the data, explore its temporal structure, test for stationarity, fit appropriate time series models, evaluate model performance, and generate forecasts. Standard methods from the textbook were followed throughout this study \cite{cryerchan2008}.
+
+\section{Data Preparation and Cleaning}
+
+The dataset used in this project is the Individual Household Electric Power Consumption dataset \cite{uci_power}. It contains observations of household electrical activity measured at one-minute intervals. The original variables include global active power, global reactive power, voltage, global intensity, and three sub-metering measurements.
+
+In the data cleaning step, the symbol ``?'' was treated as a missing value. After import, the structure of the dataset was examined to verify that variables were read correctly. The dataset contains 2,075,259 observations and 9 columns, with approximately 25,979 missing values in each of the measurement columns, while the date and time fields remain complete. Since the missing values occur only in the measurement variables, they were handled by removing or ignoring them during aggregation. Specifically, when computing hourly, daily, and weekly averages, missing values were excluded using standard aggregation functions with \texttt{na.rm = TRUE}. 
+
+A datetime variable was constructed by combining the \texttt{Date} and \texttt{Time} columns. This conversion was successful for all observations, and the resulting time differences confirmed that the data is recorded at regular one-minute intervals. All measurement variables were converted to numeric format to ensure they were suitable for quantitative analysis.
+
+Because minute-level data is highly detailed and noisy, the series was aggregated to hourly, daily, and weekly levels. Initially, daily aggregation was considered for model building, as it provides a balance between detail and smoothness. However, due to software limitations encountered during model estimation with the large number of observations, it was not feasible to proceed with the daily series. Thus, weekly aggregation was ultimately used, as it produces a smoother series that preserves the major temporal patterns while reducing high-frequency noise and allowing for more efficient model fitting. Data manipulation and aggregation were performed using packages including \texttt{dplyr} \cite{dplyrpkg} and \texttt{lubridate} \cite{lubridatepkg}.
+
+\section{Exploratory Data Analysis and Visualization}
+
+Exploratory data analysis was conducted to better understand the structure of the data and identify temporal patterns such as trend and seasonality.
+
+\subsection{Hourly and Daily Trends}
+
+The hourly aggregated plot shows substantial variation in average household power consumption over time. Due to the high number of observations, the hourly series is still visually dense, but broad fluctuations are clearly present.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{hourly_plot.png}
+\caption{Hourly Average Global Active Power}
+\end{figure}
+
+The daily aggregated plot reveals the longer-term behavior of the series more clearly. The plot exhibits recurring rises and falls over the sample period, suggesting the presence of seasonal structure in household power usage.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{daily_plot.png}
+\caption{Daily Average Power Consumption}
+\end{figure}
+
+These visualizations suggest that the dataset is well suited for time series forecasting because it exhibits strong temporal dependence and visible cyclical behavior.
+
+\subsection{Intraday Pattern}
+
+To examine short-term daily behavior, the average power consumption by hour of day was plotted. The intraday plot indicates that electricity usage changes systematically throughout the day, reflecting repeated daily household activity patterns.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{intraday_plot.png}
+\caption{Average Power Usage by Hour of Day}
+\end{figure}
+
+\subsection{Weekly Aggregated Series}
+
+To further reduce noise and improve interpretability, the data was aggregated to a weekly level. The resulting time series provides a much smoother representation of household power consumption.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{weekly_plot.png}
+\caption{Weekly Average Power Consumption}
+\end{figure}
+
+
+
+Clearly, the weekly aggregated series retains the key trends and cyclical patterns of the original data while effectively removing high-frequency noise. The underlying structure, including long-term behavior and seasonal variation, remains clearly visible, whereas short-term irregular fluctuations are smoothed out. This demonstrates that aggregation preserves the essential information needed for modeling while improving clarity and interpretability.
+
+\section{Stationarity Analysis}
+
+A key requirement for ARIMA modeling is that the time series be stationary or made stationary through transformation. Stationarity was assessed visually using the autocorrelation function (ACF) and partial autocorrelation function (PACF), and formally using the Augmented Dickey-Fuller test.
+
+\subsection{Autocorrelation Structure of the Weekly Series}
+
+The ACF and PACF of the weekly series were examined first.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{acf_weekly.png}
+\caption{ACF of Weekly Series}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{pacf_weekly.png}
+\caption{PACF of Weekly Series}
+\end{figure}
+
+Observing the ACF plot, the autocorrelations decrease gradually rather than dropping off sharply. This slow decay suggests non-stationarity in the series. From the PACF plot, a strong spike appears at the first lag followed by a sharp decline, with most later lags becoming relatively small. This behavior is characteristic of an autoregressive structure before differencing.
+
+\subsection{Differencing}
+
+First-order differencing was applied to the weekly series to remove non-stationarity. The ACF and PACF of the differenced series were then examined.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{acf_diff_weekly.png}
+\caption{ACF of Differenced Weekly Series}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{pacf_diff_weekly.png}
+\caption{PACF of Differenced Weekly Series}
+\end{figure}
+
+After differencing, the ACF shows a sharp drop-off after lag one, and a negative spike is observed at lag one. This indicates the presence of a moving average component. The PACF no longer shows gradual decay; instead, the partial autocorrelations become close to zero after the first few lags, suggesting that the differenced series no longer exhibits strong long-term dependence. Together, these results suggest that first-order differencing has achieved stationarity and that an ARIMA model with a moving average component is appropriate.
+
+\subsection{Augmented Dickey-Fuller Test}
+
+To formally confirm the stationarity conclusions, the Augmented Dickey-Fuller (ADF) test was applied using the \texttt{tseries} package \cite{tseriespkg}.
+
+For the original weekly series, the ADF test statistic was $-3.1637$ with a p-value of $0.09537$. Since this p-value exceeds the 0.05 significance level, the null hypothesis of a unit root cannot be rejected. Therefore, there is insufficient evidence to conclude that the original weekly series is stationary.
+
+For the differenced weekly series, the ADF test statistic was $-7.233$ with a p-value of $0.01$. Since this p-value is below 0.05, the null hypothesis of a unit root is rejected. This indicates that the differenced series is stationary.
+
+Thus, both the visual diagnostics and the ADF test support the conclusion that the original weekly series is non-stationary and that first-order differencing is sufficient to achieve stationarity.
+
+\section{Model Selection}
+
+Based on the ACF and PACF of the differenced weekly series, an ARIMA$(0,1,1)$ model was selected as a tentative non-seasonal model. The ACF displays a significant spike at lag one followed by a rapid cutoff, while the PACF does not show a clear cutoff pattern. This is consistent with a moving average process of order one applied to the differenced series.
+
+\section{Model Training and Parameter Estimation}
+
+The ARIMA$(0,1,1)$ model was fitted to the weekly aggregated data. The estimated MA(1) coefficient is $-0.4108$ with a standard error of $0.0693$, indicating a statistically significant moving average component. The negative coefficient is consistent with the negative spike observed at lag one in the ACF of the differenced series.
+
+To evaluate model adequacy, residual diagnostics were examined.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{arima_diagnostics.png}
+\caption{ARIMA$(0,1,1)$ Residual Diagnostics}
+\end{figure}
+
+The standardized residuals fluctuate randomly around zero with no clear pattern. The residual ACF shows no substantial autocorrelation, and the Ljung-Box test p-values are all greater than 0.05. Hence, the null hypothesis that the residuals are uncorrelated cannot be rejected, suggesting that the residuals behave like white noise. These diagnostics indicate that the ARIMA$(0,1,1)$ model provides an adequate fit to the weekly data.
+
+\section{Model Evaluation}
+
+Model performance was evaluated using both split-sample validation and time series cross-validation. Forecast error was assessed using mean squared error (MSE) and root mean squared error (RMSE).
+
+\subsection{Split-Sample Validation for ARIMA}
+
+The weekly data was split into a training set containing 80\% of the observations and a test set containing the remaining 20\%. The ARIMA$(0,1,1)$ model was fitted on the training set and used to forecast the test set.
+
+The model achieved an MSE of $0.338$ and an RMSE of $0.581$. Since average weekly power consumption is typically around 1 to 2 kW, this indicates a moderate level of forecasting accuracy. The model captures the main structure of the series but still incurs noticeable error over longer forecast horizons.
+
+\subsection{Time Series Cross-Validation for ARIMA}
+
+Rolling-origin time series cross-validation was then performed. In each iteration, the model was fitted on an expanding training window and used to produce a one-step-ahead forecast. The ARIMA model achieved an MSE of $0.0372$ and an RMSE of $0.1928$.
+
+Compared with the split-sample results, the cross-validation results indicate that the model performs considerably better for one-step-ahead forecasting than for longer-horizon forecasting. This suggests that the ARIMA$(0,1,1)$ model is more reliable for short-term prediction than for long-term forecasting.
+
+\section{Forecasting with ARIMA}
+
+The ARIMA$(0,1,1)$ model was used to forecast the next 12 weeks of household power consumption.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{arima_forecast.png}
+\caption{Weekly Power Consumption Forecast Using ARIMA$(0,1,1)$}
+\end{figure}
+
+The resulting forecast is relatively flat and does not reflect the cyclical behavior observed in the historical data. This indicates that while the ARIMA model is statistically adequate, it does not explicitly account for seasonal structure. As a result, the forecast appears overly simple for this dataset.
+
+\section{Seasonal ARIMA Modeling}
+
+Because the non-seasonal ARIMA forecast did not capture the recurring fluctuations visible in the data, a seasonal ARIMA model was considered next. A SARIMA$(0,1,1)(1,0,1)_{52}$ model was fitted using the \texttt{astsa} package \cite{astsapkg}.Seasonality was incorporated using a period of 52, corresponding to yearly patterns in the weekly data. The presence of recurring cycles and dependence across seasonal lags lead to the inclusion of a seasonal autoregressive term ($P=1$). While the ACF of the weekly data shows recurring seasonal patterns, these do not display the slow decay typically associated with non-stationary seasonal components. Thus, we conclude that seasonal differencing was not required ($D=0$).  A seasonal moving average component ($Q=1$) was also included to capture residual seasonal dependence. 
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcccc}
+\hline
+\textbf{Parameter} & \textbf{Estimate} & \textbf{Std. Error} & \textbf{t-value} & \textbf{p-value} \\
+\hline
+MA(1) & -0.4954 & 0.0744 & -6.6597 & 0.0000 \\
+Seasonal AR(1) & 0.7149 & 0.2123 & 3.3678 & 0.0009 \\
+Seasonal MA(1) & -0.4534 & 0.2743 & -1.6531 & 0.0999 \\
+Constant & -0.0054 & 0.0103 & -0.5297 & 0.5969 \\
+\hline
+\end{tabular}
+\caption{Estimated Parameters for SARIMA$(0,1,1)(1,0,1)_{52}$ Model}
+\end{table}
+
+The estimated coefficients for the full-series SARIMA model indicate that the non-seasonal MA(1) and seasonal AR(1) terms are statistically important, while the seasonal MA(1) term is weaker. 
+
+\subsection{SARIMA Model Diagnostics}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{sarima_diagnostics.png}
+\caption{SARIMA$(0,1,1)(1,0,1)_{52}$ Model Diagnostics}
+\end{figure}
+
+Residual diagnostics for the SARIMA$(0,1,1)(1,0,1)_{52}$ model indicate that the model provides an adequate fit to the data. The standardized residuals fluctuate randomly around zero with no visible pattern, suggesting that the model has captured the main structure of the series. The ACF of the residuals shows no significant autocorrelations, with most values lying within the confidence bounds. The Ljung-Box test yields p-values greater than 0.05 across multiple lags, indicating that the null hypothesis of independence cannot be rejected. The Q-Q plot suggests that the residuals are approximately normally distributed, with minor deviations in the tails. Overall, these results indicate that the residuals behave like white noise and that the SARIMA model assumptions are not violated.
+
+
+\subsection{Forecasting with SARIMA}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.55\textwidth,height=0.32\textheight,keepaspectratio]{sarima_forecast.png}
+\caption{Weekly Power Consumption Forecast Using SARIMA$(0,1,1)(1,0,1)_{52}$}
+\end{figure}
+
+Compared to the ARIMA forecast, the SARIMA forecast better reflects the cyclical nature of the data and provides a more plausible forecast trajectory.
+
+\section{SARIMA Model Evaluation}
+
+\subsection{Split-Sample Validation for SARIMA}
+
+The SARIMA model was evaluated using the same 80/20 train-test split. When fitted to the training data and used to forecast the test set, the SARIMA model achieved an MSE of $0.1413$ and an RMSE of $0.3759$.
+
+This is a substantial improvement over the ARIMA model, whose RMSE was $0.581$. Therefore, incorporating seasonal structure clearly improves forecast accuracy in the split-sample setting.
+
+\subsection{Time Series Cross-Validation for SARIMA}
+
+Time series cross-validation was also conducted for the SARIMA model using the \texttt{forecast} package \cite{forecastpkg}. The SARIMA model achieved an MSE of $0.0320$ and an RMSE of $0.1789$.
+
+These values are both lower than the corresponding cross-validation errors of the non-seasonal ARIMA$(0,1,1)$ model, which had an MSE of $0.0372$ and an RMSE of $0.1928$. This indicates that the SARIMA model provides superior one-step-ahead forecasting performance as well.
+
+\section{Conclusion}
+
+
+This study analyzed household electricity consumption using time series methods, with the goal of building an accurate and interpretable forecasting model. After aggregating the data to a weekly level and applying appropriate transformations, both ARIMA and SARIMA models were evaluated. While the ARIMA$(0,1,1)$ model provided a statistically adequate fit, the SARIMA$(0,1,1)(1,0,1)_{52}$ model demonstrated superior performance by capturing the seasonal patterns present in the data and achieving lower forecast errors.
+
+From a practical perspective, the forecasting results suggest that household power consumption follows predictable cyclical patterns over time, particularly at a yearly level. This implies that future electricity usage can be anticipated with reasonable accuracy, which could support applications such as energy budgeting, demand planning, and load management. For example, households or utility providers could use such forecasts to anticipate periods of higher consumption and adjust usage behavior or resource allocation accordingly.
+
+However, we can easily identify several limitations. The model relies solely on historical consumption data and does not incorporate external factors such as weather conditions or the economic variables of the given region, both of which can significantly influence electricity usage. Finally, although the SARIMA model performs well for short-term forecasting, its accuracy may decrease over longer forecast horizons.
+
+Overall, the SARIMA model provides a useful and interpretable framework for forecasting household electricity consumption, but future work could enhance its practical applicability by incorporating external variables, exploring alternative modeling approaches.
+\section{Future works}
+
+Future work could focus on exploring alternaitve parameters for the $\operatorname*{SARIMA}$ model. One potential direction is to explore alternative model specifications, such as higher-order SARIMA models or automated model selection techniques \texttt{(auto.arima)}, to determine whether further improvements can be achieved. 
+
+Moreover, we can also incorporate external factors that influence electricity consumption. Variables such as temperature, weather conditions, household occupancy, and economic activity can have a significant impact on energy usage. These can be incorporated through extended models such as SARIMAX, which allow the inclusion of exogenous regressors. Accounting for such factors would improve the model’s ability to capture real-world dynamics and enhance predictive performance.
+
+Another avenue for improvement is the application of more advanced forecasting methods, including machine learning approaches such as gradient boosting. This may capture nonlinear patterns not addressed by traditional time series models. 
+
+\FloatBarrier
+\clearpage
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
